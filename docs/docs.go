@@ -43,7 +43,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Сумма заказа считается на сервере, статус нового заказа — new.\nНазвания позиций сохраняются без пробелов по краям.",
+                "description": "Сумма заказа считается на сервере, статус нового заказа - new.\nНазвания позиций сохраняются без пробелов по краям.",
                 "consumes": [
                     "application/json"
                 ],
@@ -142,7 +142,7 @@ const docTemplate = `{
         },
         "/api/v1/orders/{id}/history": {
             "get": {
-                "description": "Записи идут в порядке изменения, первая — new.",
+                "description": "Записи идут в порядке изменения, первая - new.",
                 "produces": [
                     "application/json"
                 ],
@@ -193,7 +193,7 @@ const docTemplate = `{
         },
         "/api/v1/orders/{id}/status": {
             "patch": {
-                "description": "Разрешены переходы: new → processing, new → cancelled,\nprocessing → completed, processing → cancelled.\nИз completed и cancelled перейти никуда нельзя.",
+                "description": "Разрешены переходы: от new к processing, от new к cancelled,\nот processing к completed, от processing к cancelled.\nИз completed и cancelled перейти никуда нельзя.",
                 "consumes": [
                     "application/json"
                 ],

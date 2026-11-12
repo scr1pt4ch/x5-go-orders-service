@@ -93,7 +93,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Сумма заказа считается на сервере, статус нового заказа — new.
+        Сумма заказа считается на сервере, статус нового заказа - new.
         Названия позиций сохраняются без пробелов по краям.
       parameters:
       - description: Позиции заказа
@@ -157,7 +157,7 @@ paths:
       - orders
   /api/v1/orders/{id}/history:
     get:
-      description: Записи идут в порядке изменения, первая — new.
+      description: Записи идут в порядке изменения, первая - new.
       parameters:
       - description: Номер заказа
         in: path
@@ -194,8 +194,8 @@ paths:
       consumes:
       - application/json
       description: |-
-        Разрешены переходы: new → processing, new → cancelled,
-        processing → completed, processing → cancelled.
+        Разрешены переходы: от new к processing, от new к cancelled,
+        от processing к completed, от processing к cancelled.
         Из completed и cancelled перейти никуда нельзя.
       parameters:
       - description: Номер заказа

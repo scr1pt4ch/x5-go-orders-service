@@ -68,9 +68,16 @@ type errorResponse struct {
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
+	data, err := json.Marshal(value)
+	if nil != err {
+		w.Header().Del("Location")
+		status = http.StatusInternalServerError
+		data = []byte(`{"error":"internal server error","code":"INTERNAL_ERROR"}`)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	_, _ = w.Write(append(data, '\n'))
 }
 
 func writeError(w http.ResponseWriter, status int, message, code string) {

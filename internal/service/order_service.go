@@ -12,10 +12,11 @@ import (
 
 type OrderService struct {
 	repository order.Repository
+	enqueue    func(int64)
 }
 
-func NewOrderService(repository order.Repository) *OrderService {
-	return &OrderService{repository: repository}
+func NewOrderService(repository order.Repository, enqueue func(int64)) *OrderService {
+	return &OrderService{repository: repository, enqueue: enqueue}
 }
 
 func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput) (order.Order, error) {
@@ -35,6 +36,11 @@ func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput)
 		if "" == item.Name {
 			return order.Order{}, fmt.Errorf("%w: item %d: empty name", order.ErrInvalidOrder, num)
 		}
+		// PostgreSQL не принимает нулевой байт в поле TEXT.
+		if strings.ContainsRune(item.Name, '\x00') {
+			return order.Order{}, fmt.Errorf("%w: item %d: name contains a null character", order.ErrInvalidOrder, num)
+		}
+
 		if item.Quantity <= 0 {
 			return order.Order{}, fmt.Errorf("%w: item %d: quantity <= 0", order.ErrInvalidOrder, num)
 		}
@@ -58,7 +64,8 @@ func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput)
 		items = append(items, item)
 	}
 
-	now := time.Now().UTC()
+	// Сохраняем одинаковую точность времени при создании и чтении заказа.
+	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	newOrder := order.Order{
 		Items:      items,
@@ -74,6 +81,10 @@ func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput)
 
 	if nil != err {
 		return order.Order{}, fmt.Errorf("create order: %w", err)
+	}
+
+	if nil != s.enqueue {
+		s.enqueue(created.ID)
 	}
 
 	return created, nil
@@ -92,55 +103,11 @@ func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.
 		return order.Order{}, fmt.Errorf("%w: %q", order.ErrInvalidStatus, status)
 	}
 
-	curr, err := s.repository.GetByID(ctx, id)
-
-	if nil != err {
-		return order.Order{}, err
-	}
-
-	if !canTransit(curr.Status, status) {
-		return order.Order{}, fmt.Errorf("%w: from %s to %s", order.ErrInvalidStatusTransition, curr.Status, status)
-	}
-
-	curr.Status = status
-
-	curr.History = append(curr.History, order.StatusChange{
-		Status:    status,
-		ChangedAt: time.Now().UTC(),
-	})
-
-	updated, err := s.repository.Update(ctx, curr)
-
-	if nil != err {
-		return order.Order{}, fmt.Errorf("update order status: %w", err)
-	}
-
-	return updated, nil
+	return s.repository.UpdateStatus(ctx, id, status)
 }
 
 func (s *OrderService) History(ctx context.Context, id int64) ([]order.StatusChange, error) {
-	found, err := s.repository.GetByID(ctx, id)
-
-	if nil != err {
-		return nil, err
-	}
-
-	return found.History, nil
-}
-
-var allowedTransitions = map[order.Status][]order.Status{
-	order.StatusNew:        {order.StatusProcessing, order.StatusCancelled},
-	order.StatusProcessing: {order.StatusCompleted, order.StatusCancelled},
-}
-
-func canTransit(from, to order.Status) bool {
-	for _, allowed := range allowedTransitions[from] {
-		if to == allowed {
-			return true
-		}
-	}
-
-	return false
+	return s.repository.History(ctx, id)
 }
 
 func isKnownStatus(status order.Status) bool {

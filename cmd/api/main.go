@@ -19,7 +19,7 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	repository := memory.NewOrderRepository()
-	orderService := service.NewOrderService(repository)
+	orderService := service.NewOrderService(repository, nil)
 	router := handler.NewRouter(orderService, logger)
 
 	address := envOrDefault("HTTP_ADDR", ":8080")

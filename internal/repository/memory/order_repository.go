@@ -3,11 +3,14 @@ package memory
 import (
 	"context"
 	"fmt"
+	"sync"
+	"time"
 
 	"example.com/order-service/internal/order"
 )
 
 type OrderRepository struct {
+	mu     sync.RWMutex
 	items  []order.Order
 	nextID int64
 }
@@ -20,6 +23,9 @@ func NewOrderRepository() *OrderRepository {
 }
 
 func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	toSave := cloneOrder(value)
 	toSave.ID = r.nextID
 	r.nextID++
@@ -30,6 +36,9 @@ func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Or
 }
 
 func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
 	for _, item := range r.items {
 		if id == item.ID {
 			return cloneOrder(item), nil
@@ -40,6 +49,9 @@ func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, err
 }
 
 func (r *OrderRepository) List(_ context.Context) ([]order.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
 	res := make([]order.Order, 0, len(r.items))
 
 	for _, item := range r.items {
@@ -49,17 +61,31 @@ func (r *OrderRepository) List(_ context.Context) ([]order.Order, error) {
 	return res, nil
 }
 
-func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
-	for i := range r.items {
-		if value.ID == r.items[i].ID {
-			toSave := cloneOrder(value)
-			r.items[i] = toSave
+func (r *OrderRepository) History(ctx context.Context, id int64) ([]order.StatusChange, error) {
+	value, err := r.GetByID(ctx, id)
+	return value.History, err
+}
 
-			return cloneOrder(toSave), nil
+func (r *OrderRepository) UpdateStatus(_ context.Context, id int64, status order.Status) (order.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for i := range r.items {
+		value := &r.items[i]
+		if id != value.ID {
+			continue
 		}
+
+		if err := order.CheckTransition(value.Status, status); nil != err {
+			return order.Order{}, err
+		}
+
+		value.Status = status
+		value.History = append(value.History, order.StatusChange{Status: status, ChangedAt: time.Now().UTC()})
+		return cloneOrder(*value), nil
 	}
 
-	return order.Order{}, fmt.Errorf("order %d: %w", value.ID, order.ErrOrderNotFound)
+	return order.Order{}, fmt.Errorf("order %d: %w", id, order.ErrOrderNotFound)
 }
 
 // Инкапсулируем, чтобы нельзя было менять заказы внутри репозитория

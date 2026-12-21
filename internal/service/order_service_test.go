@@ -10,58 +10,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"example.com/order-service/internal/order"
+	"example.com/order-service/internal/repository/memory"
 	"example.com/order-service/internal/service"
 )
 
-// Для тестов именно сервиса
-type dummyRepository struct {
-	orders []order.Order
-	nextID int64
-}
-
-func newDummyRepository() *dummyRepository {
-	return &dummyRepository{nextID: 1}
-}
-
-func (d *dummyRepository) Create(_ context.Context, value order.Order) (order.Order, error) {
-	value.ID = d.nextID
-	d.nextID++
-	d.orders = append(d.orders, value)
-	return value, nil
-}
-
-func (d *dummyRepository) GetByID(_ context.Context, id int64) (order.Order, error) {
-	for _, o := range d.orders {
-		if id == o.ID {
-			return o, nil
-		}
-	}
-	return order.Order{}, order.ErrOrderNotFound
-}
-
-func (d *dummyRepository) List(_ context.Context) ([]order.Order, error) {
-	return d.orders, nil
-}
-
-func (d *dummyRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
-	for i := range d.orders {
-		if value.ID == d.orders[i].ID {
-			d.orders[i] = value
-			return value, nil
-		}
-	}
-	return order.Order{}, order.ErrOrderNotFound
-}
-
-func (d *dummyRepository) addOrder(status order.Status) int64 {
-	id := d.nextID
-	d.nextID++
-	d.orders = append(d.orders, order.Order{
-		ID:      id,
-		Status:  status,
-		History: []order.StatusChange{{Status: status, ChangedAt: time.Now().UTC()}},
+func addOrder(t *testing.T, repo order.Repository, status order.Status) int64 {
+	t.Helper()
+	now := time.Now().UTC()
+	value, err := repo.Create(context.Background(), order.Order{
+		Status:    status,
+		CreatedAt: now,
+		History:   []order.StatusChange{{Status: status, ChangedAt: now}},
 	})
-	return id
+	require.NoError(t, err)
+	return value.ID
 }
 
 func TestCreate(t *testing.T) {
@@ -88,7 +50,7 @@ func TestCreate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := service.NewOrderService(newDummyRepository())
+			svc := service.NewOrderService(memory.NewOrderRepository(), nil)
 
 			created, err := svc.Create(context.Background(), order.CreateOrderInput{Items: tt.items})
 
@@ -99,6 +61,7 @@ func TestCreate(t *testing.T) {
 			assert.Equal(t, order.StatusNew, created.Status)
 			require.Len(t, created.History, 1)
 			assert.Equal(t, order.StatusNew, created.History[0].Status)
+			assert.Equal(t, created.CreatedAt, created.History[0].ChangedAt)
 		})
 	}
 }
@@ -109,6 +72,7 @@ func TestCreateValidation(t *testing.T) {
 		items []order.Item
 	}{
 		{"нет позиций", nil},
+		{"нулевой байт в названии", []order.Item{{Name: "Key\x00board", Quantity: 1, Price: 100}}},
 		{"пустое название", []order.Item{{Name: " ", Quantity: 1, Price: 100}}},
 		{"нулевое количество", []order.Item{{Name: "Mouse", Quantity: 0, Price: 100}}},
 		{"отрицательное количество", []order.Item{{Name: "Mouse", Quantity: -1, Price: 100}}},
@@ -123,7 +87,7 @@ func TestCreateValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := service.NewOrderService(newDummyRepository())
+			svc := service.NewOrderService(memory.NewOrderRepository(), nil)
 
 			_, err := svc.Create(context.Background(), order.CreateOrderInput{Items: tt.items})
 
@@ -133,9 +97,9 @@ func TestCreateValidation(t *testing.T) {
 }
 
 func TestGetByID(t *testing.T) {
-	repo := newDummyRepository()
-	id := repo.addOrder(order.StatusNew)
-	svc := service.NewOrderService(repo)
+	repo := memory.NewOrderRepository()
+	id := addOrder(t, repo, order.StatusNew)
+	svc := service.NewOrderService(repo, nil)
 
 	tests := []struct {
 		name    string
@@ -161,10 +125,10 @@ func TestGetByID(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	repo := newDummyRepository()
-	repo.addOrder(order.StatusNew)
-	repo.addOrder(order.StatusProcessing)
-	svc := service.NewOrderService(repo)
+	repo := memory.NewOrderRepository()
+	addOrder(t, repo, order.StatusNew)
+	addOrder(t, repo, order.StatusProcessing)
+	svc := service.NewOrderService(repo, nil)
 
 	list, err := svc.List(context.Background())
 
@@ -192,9 +156,9 @@ func TestUpdateStatus(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := newDummyRepository()
-			id := repo.addOrder(tt.from)
-			svc := service.NewOrderService(repo)
+			repo := memory.NewOrderRepository()
+			id := addOrder(t, repo, tt.from)
+			svc := service.NewOrderService(repo, nil)
 
 			updated, err := svc.UpdateStatus(context.Background(), id, tt.to)
 
@@ -214,7 +178,7 @@ func TestUpdateStatus(t *testing.T) {
 }
 
 func TestHistory(t *testing.T) {
-	svc := service.NewOrderService(newDummyRepository())
+	svc := service.NewOrderService(memory.NewOrderRepository(), nil)
 	ctx := context.Background()
 
 	created, err := svc.Create(ctx, order.CreateOrderInput{
@@ -239,9 +203,30 @@ func TestHistory(t *testing.T) {
 }
 
 func TestHistoryNotFound(t *testing.T) {
-	svc := service.NewOrderService(newDummyRepository())
+	svc := service.NewOrderService(memory.NewOrderRepository(), nil)
 
 	_, err := svc.History(context.Background(), 999)
 
 	assert.ErrorIs(t, err, order.ErrOrderNotFound)
+}
+
+type failedRepository struct{ order.Repository }
+
+func (failedRepository) Create(context.Context, order.Order) (order.Order, error) {
+	return order.Order{}, context.Canceled
+}
+
+func TestReceiptAfterCreate(t *testing.T) {
+	input := order.CreateOrderInput{Items: []order.Item{{Name: "Mouse", Quantity: 1, Price: 50}}}
+	var ids []int64
+	enqueue := func(id int64) { ids = append(ids, id) }
+	ctx := context.Background()
+
+	_, err := service.NewOrderService(failedRepository{}, enqueue).Create(ctx, input)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, ids)
+
+	created, err := service.NewOrderService(memory.NewOrderRepository(), enqueue).Create(ctx, input)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{created.ID}, ids)
 }

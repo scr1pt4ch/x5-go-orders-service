@@ -99,7 +99,7 @@ func (s *OrderService) List(ctx context.Context) ([]order.Order, error) {
 }
 
 func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.Status) (order.Order, error) {
-	if !isKnownStatus(status) {
+	if !order.IsKnownStatus(status) {
 		return order.Order{}, fmt.Errorf("%w: %q", order.ErrInvalidStatus, status)
 	}
 
@@ -108,13 +108,4 @@ func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.
 
 func (s *OrderService) History(ctx context.Context, id int64) ([]order.StatusChange, error) {
 	return s.repository.History(ctx, id)
-}
-
-func isKnownStatus(status order.Status) bool {
-	switch status {
-	case order.StatusNew, order.StatusProcessing, order.StatusCompleted, order.StatusCancelled:
-		return true
-	default:
-		return false
-	}
 }

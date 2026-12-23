@@ -16,3 +16,12 @@ func CheckTransition(from, to Status) error {
 
 	return fmt.Errorf("%w: from %s to %s", ErrInvalidStatusTransition, from, to)
 }
+
+func IsKnownStatus(status Status) bool {
+	switch status {
+	case StatusNew, StatusProcessing, StatusCompleted, StatusCancelled:
+		return true
+	default:
+		return false
+	}
+}

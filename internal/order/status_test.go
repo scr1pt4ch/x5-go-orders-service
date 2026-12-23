@@ -28,3 +28,12 @@ func TestTransitions(t *testing.T) {
 		}
 	}
 }
+
+func TestIsKnownStatus(t *testing.T) {
+	for _, status := range []Status{StatusNew, StatusProcessing, StatusCompleted, StatusCancelled} {
+		assert.True(t, IsKnownStatus(status), "status: %q", status)
+	}
+
+	assert.False(t, IsKnownStatus(""))
+	assert.False(t, IsKnownStatus("unknown"))
+}

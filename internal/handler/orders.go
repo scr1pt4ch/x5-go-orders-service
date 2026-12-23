@@ -1,9 +1,8 @@
 package handler
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 
@@ -14,15 +13,19 @@ import (
 // createOrder godoc
 // @Summary      Создать заказ
 // @Description  Сумма заказа считается на сервере, статус нового заказа - new.
-// @Description  Названия позиций сохраняются без пробелов по краям.
+// @Description  Названия позиций сохраняются без пробелов по краям. Пустое название и нулевой байт запрещены.
 // @Tags         orders
+// @Description  Размер тела запроса не более 64 КиБ (65 536 байт).
 // @Accept       json
 // @Produce      json
 // @Param        input  body      order.CreateOrderInput  true  "Позиции заказа"
 // @Success      201    {object}  order.Order
 // @Header       201    {string}  Location  "Адрес созданного заказа, например /api/v1/orders/1"
 // @Failure      400    {object}  errorResponse  "INVALID_JSON или INVALID_ORDER"
+// @Failure      413    {object}  errorResponse  "BODY_TOO_LARGE"
+// @Failure      415    {object}  errorResponse  "UNSUPPORTED_MEDIA_TYPE"
 // @Failure      500    {object}  errorResponse  "INTERNAL_ERROR"
+// @Failure 504 {object} errorResponse "DATABASE_TIMEOUT"
 // @Router       /api/v1/orders [post]
 func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	var input order.CreateOrderInput
@@ -48,6 +51,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 // @Produce  json
 // @Success  200  {array}   order.Order
 // @Failure  500  {object}  errorResponse  "INTERNAL_ERROR"
+// @Failure 504 {object} errorResponse "DATABASE_TIMEOUT"
 // @Router   /api/v1/orders [get]
 func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 	orders, err := h.service.List(r.Context())
@@ -69,6 +73,7 @@ func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 // @Failure  400  {object}  errorResponse  "INVALID_ID"
 // @Failure  404  {object}  errorResponse  "ORDER_NOT_FOUND"
 // @Failure  500  {object}  errorResponse  "INTERNAL_ERROR"
+// @Failure 504 {object} errorResponse "DATABASE_TIMEOUT"
 // @Router   /api/v1/orders/{id} [get]
 func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := idFromURL(w, r)
@@ -93,6 +98,7 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 // @Description  от processing к completed, от processing к cancelled.
 // @Description  Из completed и cancelled перейти никуда нельзя.
 // @Tags         orders
+// @Description  Размер тела запроса не более 64 КиБ (65 536 байт).
 // @Accept       json
 // @Produce      json
 // @Param        id     path      int                      true  "Номер заказа"  minimum(1)
@@ -101,7 +107,10 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 // @Failure      400    {object}  errorResponse  "INVALID_ID, INVALID_JSON или INVALID_STATUS"
 // @Failure      404    {object}  errorResponse  "ORDER_NOT_FOUND"
 // @Failure      409    {object}  errorResponse  "INVALID_STATUS_TRANSITION"
+// @Failure      413    {object}  errorResponse  "BODY_TOO_LARGE"
+// @Failure      415    {object}  errorResponse  "UNSUPPORTED_MEDIA_TYPE"
 // @Failure      500    {object}  errorResponse  "INTERNAL_ERROR"
+// @Failure 504 {object} errorResponse "DATABASE_TIMEOUT"
 // @Router       /api/v1/orders/{id}/status [patch]
 func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 	id, ok := idFromURL(w, r)
@@ -136,6 +145,7 @@ func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 // @Failure      400  {object}  errorResponse  "INVALID_ID"
 // @Failure      404  {object}  errorResponse  "ORDER_NOT_FOUND"
 // @Failure      500  {object}  errorResponse  "INTERNAL_ERROR"
+// @Failure 504 {object} errorResponse "DATABASE_TIMEOUT"
 // @Router       /api/v1/orders/{id}/history [get]
 func (h *Handler) getHistory(w http.ResponseWriter, r *http.Request) {
 	id, ok := idFromURL(w, r)
@@ -165,23 +175,6 @@ func idFromURL(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-func readBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(dst); nil != err {
-		writeError(w, http.StatusBadRequest, "request body must be valid JSON", "INVALID_JSON")
-		return false
-	}
-
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "request body must contain one JSON object", "INVALID_JSON")
-		return false
-	}
-
-	return true
-}
-
 var errorCodes = []struct {
 	target  error
 	status  int
@@ -207,6 +200,18 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, r *http.Request, err 
 		}
 	}
 
-	h.logger.Error("unexpected error", "method", r.Method, "path", r.URL.Path, "error", err)
+	logger := h.logger.With("request_id", w.Header().Get(requestIDHeader))
+	switch {
+	case errors.Is(err, context.Canceled):
+		logger.Info("request cancelled", "path", r.URL.Path)
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		logger.Warn("database timeout", "path", r.URL.Path)
+		writeError(w, http.StatusGatewayTimeout, "database timeout", "DATABASE_TIMEOUT")
+		return
+	default:
+		logger.Error("unexpected error", "method", r.Method, "path", r.URL.Path, "error", err)
+	}
+
 	writeError(w, http.StatusInternalServerError, "internal server error", "INTERNAL_ERROR")
 }

@@ -36,3 +36,9 @@ go.work.sum
 # Editor/IDE
 .idea/
 .vscode/
+
+# For final proj
+*.log
+*.dump
+.env.*
+!.env.example

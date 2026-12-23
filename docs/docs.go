@@ -39,11 +39,17 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handler.errorResponse"
                         }
+                    },
+                    "504": {
+                        "description": "DATABASE_TIMEOUT",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
                     }
                 }
             },
             "post": {
-                "description": "Сумма заказа считается на сервере, статус нового заказа - new.\nНазвания позиций сохраняются без пробелов по краям.",
+                "description": "Сумма заказа считается на сервере, статус нового заказа - new.\nНазвания позиций сохраняются без пробелов по краям. Пустое название и нулевой байт запрещены.\nРазмер тела запроса не более 64 КиБ (65 536 байт).",
                 "consumes": [
                     "application/json"
                 ],
@@ -84,8 +90,26 @@ const docTemplate = `{
                             "$ref": "#/definitions/handler.errorResponse"
                         }
                     },
+                    "413": {
+                        "description": "BODY_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "UNSUPPORTED_MEDIA_TYPE",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
                     "500": {
                         "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "DATABASE_TIMEOUT",
                         "schema": {
                             "$ref": "#/definitions/handler.errorResponse"
                         }
@@ -133,6 +157,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "DATABASE_TIMEOUT",
                         "schema": {
                             "$ref": "#/definitions/handler.errorResponse"
                         }
@@ -187,13 +217,19 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handler.errorResponse"
                         }
+                    },
+                    "504": {
+                        "description": "DATABASE_TIMEOUT",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
                     }
                 }
             }
         },
         "/api/v1/orders/{id}/status": {
             "patch": {
-                "description": "Разрешены переходы: от new к processing, от new к cancelled,\nот processing к completed, от processing к cancelled.\nИз completed и cancelled перейти никуда нельзя.",
+                "description": "Разрешены переходы: от new к processing, от new к cancelled,\nот processing к completed, от processing к cancelled.\nИз completed и cancelled перейти никуда нельзя.\nРазмер тела запроса не более 64 КиБ (65 536 байт).",
                 "consumes": [
                     "application/json"
                 ],
@@ -248,8 +284,26 @@ const docTemplate = `{
                             "$ref": "#/definitions/handler.errorResponse"
                         }
                     },
+                    "413": {
+                        "description": "BODY_TOO_LARGE",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "UNSUPPORTED_MEDIA_TYPE",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
                     "500": {
                         "description": "INTERNAL_ERROR",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "DATABASE_TIMEOUT",
                         "schema": {
                             "$ref": "#/definitions/handler.errorResponse"
                         }
@@ -379,12 +433,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.0",
+	Version:          "2.0",
 	Host:             "",
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "Order Service API",
-	Description:      "Учебный сервис заказов: создание заказа, смена статуса и история статусов.\nЗаказы хранятся в памяти и пропадают после перезапуска.\nВсе ошибки приходят в формате {\"error\": \"...\", \"code\": \"...\"}.",
+	Description:      "Заказы и история статусов хранятся в PostgreSQL. Цены и сумма указаны в копейках.\nВсе ошибки приходят в формате {\"error\": \"...\", \"code\": \"...\"}.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

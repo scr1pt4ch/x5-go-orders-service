@@ -46,7 +46,7 @@ func TestOrderRepositoryNotFound(t *testing.T) {
 			return err
 		}},
 		{"Update", func(repo *memory.OrderRepository) error {
-			_, err := repo.Update(context.Background(), order.Order{ID: 42})
+			_, err := repo.UpdateStatus(context.Background(), 42, order.StatusProcessing)
 			return err
 		}},
 	}
@@ -98,7 +98,7 @@ func TestOrderRepositoryUpdate(t *testing.T) {
 	require.NoError(t, err)
 
 	created.Status = order.StatusProcessing
-	_, err = repo.Update(ctx, created)
+	_, err = repo.UpdateStatus(ctx, created.ID, created.Status)
 	require.NoError(t, err)
 
 	stored, err := repo.GetByID(ctx, created.ID)
@@ -145,4 +145,30 @@ func TestOrderRepositoryCopies(t *testing.T) {
 			assert.Equal(t, order.StatusNew, again.History[0].Status)
 		})
 	}
+}
+
+func TestParallelCreate(t *testing.T) {
+	repo := memory.NewOrderRepository()
+	ctx := context.Background()
+	const count = 100
+	ids := make(chan int64, count)
+
+	for i := 0; i < count; i++ {
+		go func() {
+			created, err := repo.Create(ctx, order.Order{})
+			assert.NoError(t, err)
+			ids <- created.ID
+		}()
+	}
+
+	seen := make(map[int64]bool)
+	for i := 0; i < count; i++ {
+		id := <-ids
+		assert.False(t, seen[id])
+		seen[id] = true
+	}
+
+	list, err := repo.List(ctx)
+	require.NoError(t, err)
+	assert.Len(t, list, count)
 }

@@ -56,17 +56,12 @@ func recoveryMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
-				panicValue := recover()
-				if nil == panicValue {
+				if nil == recover() {
 					return
 				}
 
-				logger.Error("panic recovered",
-					slog.Any("panic", panicValue),
-					slog.String("method", r.Method),
-					slog.String("path", r.URL.Path),
-					slog.String("request_id", w.Header().Get(requestIDHeader)),
-				)
+				// Значение паники может содержать данные запроса.
+				logger.Error("panic recovered", "request_id", w.Header().Get(requestIDHeader))
 
 				writeError(w, http.StatusInternalServerError, "internal server error", "INTERNAL_ERROR")
 			}()
